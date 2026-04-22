@@ -9,10 +9,13 @@
 #include <QIcon>
 #include <QLabel>
 #include <QMenu>
+#include <QEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QProxyStyle>
 #include <QSize>
+#include <QStyle>
+#include <QStyleOptionMenuItem>
 #include <QWidgetAction>
 
 class MenuLargeIconProxyStyle : public QProxyStyle
@@ -34,6 +37,64 @@ public:
 
 private:
     QSize m_iconSize;
+};
+
+class ThumbnailMenuRowWidget : public QWidget
+{
+public:
+    explicit ThumbnailMenuRowWidget(QWidget *parent = nullptr)
+        : QWidget(parent)
+    {
+        setAttribute(Qt::WA_Hover, true);
+        setMouseTracking(true);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        Q_UNUSED(event);
+
+        if (!m_hovered)
+            return;
+
+        // Let the current style paint the same selected-menu-item background
+        // that normal QMenu actions get, so colors/gradients match.
+        QPainter p(this);
+        QStyleOptionMenuItem opt;
+        opt.initFrom(this);
+        opt.rect = rect();
+        opt.state |= QStyle::State_Selected | QStyle::State_Enabled;
+        opt.checkType = QStyleOptionMenuItem::NotCheckable;
+        opt.menuItemType = QStyleOptionMenuItem::Normal;
+        opt.text = QString();
+        opt.icon = QIcon();
+        opt.maxIconWidth = 0;
+
+        // Use the menu's palette if we're embedded in a menu.
+        QMenu *menu = qobject_cast<QMenu *>(parentWidget());
+        if (menu)
+            opt.palette = menu->palette();
+
+        // CE_MenuItem is supported in Qt 6; it draws the same selection background as real items.
+        style()->drawControl(QStyle::CE_MenuItem, &opt, &p, menu ? static_cast<QWidget *>(menu) : this);
+    }
+
+    void enterEvent(QEnterEvent *event) override
+    {
+        QWidget::enterEvent(event);
+        m_hovered = true;
+        update();
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        QWidget::leaveEvent(event);
+        m_hovered = false;
+        update();
+    }
+
+private:
+    bool m_hovered = false;
 };
 
 static QPixmap makeDemoThumbnail(const QSize &size, const QString &title)
@@ -69,7 +130,7 @@ static QWidgetAction *makeRightThumbnailMenuRow(QMenu *menu, const QString &text
 {
     auto *rowAction = new QWidgetAction(menu);
 
-    auto *row = new QWidget(menu);
+    auto *row = new ThumbnailMenuRowWidget(menu);
     row->setObjectName(QStringLiteral("thumbnailMenuRow"));
 
     auto *layout = new QHBoxLayout(row);
