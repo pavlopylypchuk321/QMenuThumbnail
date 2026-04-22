@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 
+#include <functional>
 #include <QAction>
 #include <QBrush>
 #include <QFontMetrics>
@@ -8,8 +9,10 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QMessageBox>
 #include <QMenu>
 #include <QEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QProxyStyle>
@@ -47,6 +50,11 @@ public:
     {
         setAttribute(Qt::WA_Hover, true);
         setMouseTracking(true);
+    }
+
+    void setOnClick(std::function<void()> onClick)
+    {
+        m_onClick = std::move(onClick);
     }
 
 protected:
@@ -93,8 +101,19 @@ protected:
         update();
     }
 
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        QWidget::mouseReleaseEvent(event);
+        if (event->button() != Qt::LeftButton)
+            return;
+
+        if (rect().contains(event->position().toPoint()) && m_onClick)
+            m_onClick();
+    }
+
 private:
     bool m_hovered = false;
+    std::function<void()> m_onClick;
 };
 
 static QPixmap makeDemoThumbnail(const QSize &size, const QString &title)
@@ -129,9 +148,14 @@ static QPixmap makeDemoThumbnail(const QSize &size, const QString &title)
 static QWidgetAction *makeRightThumbnailMenuRow(QMenu *menu, const QString &text, const QPixmap &thumb)
 {
     auto *rowAction = new QWidgetAction(menu);
+    rowAction->setText(text);
 
     auto *row = new ThumbnailMenuRowWidget(menu);
     row->setObjectName(QStringLiteral("thumbnailMenuRow"));
+    row->setOnClick([menu, rowAction]() {
+        rowAction->trigger();
+        menu->close();
+    });
 
     auto *layout = new QHBoxLayout(row);
     layout->setContentsMargins(10, 6, 10, 6);
@@ -179,6 +203,9 @@ MainWindow::MainWindow(QWidget *parent)
     const QPixmap leftThumb = loadThumbnailOrFallback(iconSize);
     auto *leftAction = thumbMenu->addAction(QIcon(leftThumb), tr("&Ancestor Chart (big left icon)"));
     leftAction->setToolTip(tr("This is a normal QAction with a large icon.\nA QProxyStyle overrides the menu icon metric."));
+    connect(leftAction, &QAction::triggered, this, [this]() {
+        QMessageBox::information(this, tr("Clicked"), tr("Clicked: Ancestor Chart (big left icon)"));
+    });
 
     thumbMenu->addSeparator();
 
@@ -186,9 +213,15 @@ MainWindow::MainWindow(QWidget *parent)
     const QPixmap rightThumb = loadThumbnailOrFallback(QSize(90, 120));
     auto *rightRow = makeRightThumbnailMenuRow(thumbMenu, tr("&Ancestor Chart"), rightThumb);
     thumbMenu->addAction(rightRow);
+    connect(rightRow, &QAction::triggered, this, [this]() {
+        QMessageBox::information(this, tr("Clicked"), tr("Clicked: Ancestor Chart (right thumbnail row)"));
+    });
 
     thumbMenu->addSeparator();
-    thumbMenu->addAction(tr("Normal item (no thumbnail)"));
+    auto *normalAction = thumbMenu->addAction(tr("Normal item (no thumbnail)"));
+    connect(normalAction, &QAction::triggered, this, [this]() {
+        QMessageBox::information(this, tr("Clicked"), tr("Clicked: Normal item (no thumbnail)"));
+    });
 }
 
 MainWindow::~MainWindow()
